@@ -132,6 +132,16 @@ export function ResultPanel({ result, toolId, onAgain, showContinue = true }: { 
           </View>
         )}
         {result.hashes ? <HashVerify hashes={result.hashes} /> : null}
+        {!result.hashes && result.text && result.text.length > 12 ? (
+          <View style={{ marginTop: 12, backgroundColor: c.surfaceAlt, borderRadius: radius.md, padding: 12, gap: 8 }}>
+            <ScrollView style={{ maxHeight: 260 }} nestedScrollEnabled>
+              <T selectable style={{ lineHeight: 21 }}>
+                {result.text}
+              </T>
+            </ScrollView>
+            <MiniButton icon="copy-outline" label={t('common.copy')} onPress={() => Clipboard.setStringAsync(result.text!).then(() => toast(t('common.copied')))} />
+          </View>
+        ) : null}
         {outs.length > 0 && (
           <View style={{ marginTop: 10 }}>
             {outs.slice(0, 60).map((f) => (

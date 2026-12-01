@@ -6,11 +6,11 @@ It's built with Expo SDK 58 / React Native 0.88 and uses the same stack and conv
 
 ## What it does
 
-**45 tools in 6 groups**
+**51 tools in 6 groups**
 
-| PDF | Images | Data | Docs | Archive | Utilities |
+| PDF | Images | Data | Docs | Files & ZIP | Utilities |
 |---|---|---|---|---|---|
-| Merge · Split · Extract · Remove · **Organize** (thumbnails: reorder/rotate/duplicate/delete) · Rotate · **Compress** (lossless / recommended / extreme) · PDF → JPG/PNG · Images → PDF · **Scan → PDF** · Stamp & watermark (CONFIDENTIEL, COPIE, PAYÉ…) · Page numbers · **Sign** (drawn, vector, saved signatures) · Protect (AES-256) · Unlock · Pages per sheet (2/4-up) · **Fix double-sided scan** · Reverse · Properties · Flatten form | Convert (HEIC/WEBP/PNG/JPG) · Compress · Resize (%, width, exact, passport 35×45) · Crop (1:1, 4:5, 16:9, A4…) · Rotate & flip · **Remove GPS/EXIF** | Spreadsheet convert (Excel ⇄ CSV ⇄ JSON ⇄ ODS ⇄ HTML ⇄ Markdown) · **Excel → UNL** (Informix / TGR transfers) · Excel → PDF · JSON formatter | Word → PDF · Word → text/HTML · Text/Markdown/HTML/JSON → PDF · **Write a PDF** (Arabic OK) · Text toolbox | Create ZIP · Extract ZIP | **Open from a link** · **Drive & cloud** · QR maker (link, Wi-Fi, contact…) · QR & barcode scanner · **Montant en lettres** (FR/AR/EN, cheque style) · Unit converter · Checksums (MD5…SHA-512 + verify) · Base64 / data URI |
+| **Smart scan** (edge detection, perspective fix, cleanup) · **Searchable PDF (OCR)** · **PDF → Word** · **PDF → Excel** · Merge · Split · Extract · Remove · **Organize** (thumbnails: reorder/rotate/duplicate/delete) · Rotate · **Compress** (lossless / recommended / extreme) · PDF → JPG/PNG · Images → PDF · **Scan → PDF** · Stamp & watermark (CONFIDENTIEL, COPIE, PAYÉ…) · Page numbers · **Sign** (drawn, vector, saved signatures) · Protect (AES-256) · Unlock · Pages per sheet (2/4-up) · **Fix double-sided scan** · Reverse · Properties · Flatten form | Convert (HEIC/WEBP/PNG/JPG) · Compress · Resize (%, width, exact, passport 35×45) · Crop (1:1, 4:5, 16:9, A4…) · Rotate & flip · **Remove GPS/EXIF** | Spreadsheet convert (Excel ⇄ CSV ⇄ JSON ⇄ ODS ⇄ HTML ⇄ Markdown) · **Excel → UNL** (Informix / TGR transfers) · Excel → PDF · JSON formatter | Word → PDF · Word → text/HTML · **Image → text (OCR)** · Text/Markdown/HTML/JSON → PDF · **Write a PDF** (Arabic OK) · Text toolbox | Create ZIP (**AES-256 or ZipCrypto password**) · Extract ZIP (password-aware) · **Batch rename** | **Open from a link** · **Drive & cloud** · QR maker (link, Wi-Fi, contact…) · QR & barcode scanner · **Montant en lettres** (FR/AR/EN, cheque style) · Unit converter · Checksums (MD5…SHA-512 + verify) · Base64 / data URI |
 
 **The parts that make it more than a list of tools**
 
@@ -18,6 +18,8 @@ It's built with Expo SDK 58 / React Native 0.88 and uses the same stack and conv
 - **Drive & cloud.** Files from Google Drive, OneDrive, Dropbox or Nextcloud open through Android's picker. Paste (or share) a **link** — Drive, Docs/Sheets/Slides (exported as PDF, DOCX, XLSX…), Dropbox, OneDrive, SharePoint, GitHub or any direct URL — and Morphly downloads it and suggests what to do. Results go back to Drive with Share → Drive. That link download is the only time the app goes online.
 - **Continue with…** Every result suggests the next step (merge → compress → protect). You can save the chain as a **recipe**.
 - **Recipes.** These are multi-step pipelines you run in one tap. Five come built in: *Photos → compact PDF*, *Photos ready to share (no GPS)*, *Archive copy (COPIE + page numbers)*, *Excel → numbered PDF* and *2 pages per sheet*.
+- **OCR everywhere.** ML Kit text recognition runs on the phone, with the model bundled so it works offline from the first launch. Scans become searchable: an invisible text layer is placed exactly over the words, so you can select and copy them. The same OCR powers PDF/scan/photo → Word (titles and paragraphs kept) and → Excel (tables rebuilt from word positions, numbers like `1 250,50` become real numbers). OCR reads Latin script only (French, English…), not Arabic yet.
+- **Home-screen widget.** One row with Scan, Open, Link and QR. Scan goes straight to the camera.
 - **History.** Every output is kept: share it again, save it to a phone folder, or feed it into another tool. Files are cleaned automatically after 1, 7 or 30 days, or never.
 - **Remembers you.** Each tool remembers its last options (never passwords). You can pin your favourites, and recently used tools come first.
 - **Smart details.**
@@ -49,6 +51,9 @@ src/
 
 Native pieces:
 
+- `modules/morphly-native` is our own small Expo module (Kotlin). It wraps ML Kit text recognition and Google's document scanner (Play services).
+- `react-native-android-widget` provides the home-screen widget.
+
 - `react-native-pdf-thumbnail` renders pages with Android's PdfRenderer. It is patched in `patches/` so it can render above 72 dpi.
 - `expo-print` turns HTML into PDF (Word, Excel, Markdown).
 - `expo-image-manipulator` handles image work.
@@ -60,7 +65,7 @@ Native pieces:
 ```bash
 npm install            # applies patches/ automatically
 npm test               # engine + catalog + i18n tests (Node, used in CI)
-npm run test:local     # end-to-end tool runs on real files (needs ImageMagick, poppler, LibreOffice)
+npm run test:local     # end-to-end tool runs on real files (needs ImageMagick, poppler, LibreOffice, Tesseract)
 npx tsc --noEmit && npx expo lint
 npx expo run:android   # dev build (Expo Go can't load the native PDF renderer)
 ```
@@ -93,9 +98,8 @@ Every push to `main` type-checks, lints, runs the tests and builds the JS bundle
 
 ## Ideas for next versions
 
-- OCR, so scans and photos become searchable PDFs and text you can copy (ML Kit, offline).
-- PDF → Word / Excel.
-- Edge detection and perspective correction for scans.
-- Batch rename.
-- A home-screen widget ("Scan", "Open file").
-- Password-protected ZIP.
+- Arabic OCR (Tesseract `ara` model, opt-in download).
+- Browse your Google Drive inside the app and auto-upload results (Google Sign-In).
+- PDF → PowerPoint.
+- Compare two PDFs.
+- Fill PDF forms field by field.

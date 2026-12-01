@@ -69,6 +69,7 @@ export default function RootLayout() {
             <Stack.Screen name="text" options={{ title: t('text.title') }} />
             <Stack.Screen name="write" options={{ title: t('write.title') }} />
             <Stack.Screen name="link" options={{ title: t('tool.link-open') }} />
+            <Stack.Screen name="scan-doc" options={{ title: t('tool.doc-scan') }} />
             <Stack.Screen name="cloud" options={{ title: t('tool.cloud-open') }} />
             <Stack.Screen name="recipe/[id]" options={{ title: '' }} />
             <Stack.Screen name="recipe-edit" options={{ ...modal, title: t('recipes.new') }} />

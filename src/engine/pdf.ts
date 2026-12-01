@@ -1,6 +1,7 @@
 // All PDF operations run on-device with @cantoo/pdf-lib (pdf-lib fork with encryption support).
 import { degrees, LineCapStyle, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import { baseOf, ToolError, yieldToUI, type OutFile } from './bytes';
+import type { OcrPage } from './ocr';
 import { flatRanges, groupLabel, parseRanges } from './ranges';
 
 export const PAGE_SIZES = {
@@ -465,4 +466,33 @@ export async function unlockPdf(bytes: Uint8Array, password: string) {
 export async function optimizePdf(bytes: Uint8Array, password?: string) {
   const src = await loadPdf(bytes, password);
   return save(await rebuild(src));
+}
+
+// ---------- OCR text layer ----------
+/**
+ * Puts recognised text invisibly on top of each page (same place as the words in the picture), so the PDF
+ * becomes searchable and its text can be selected/copied — the page itself is untouched.
+ * `ocr[i]` describes a picture of page i as displayed (rendered page or scan), in that picture's pixels.
+ */
+export async function addTextLayer(bytes: Uint8Array, ocr: (OcrPage | null)[], password?: string) {
+  const doc = await loadPdf(bytes, password);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.getPages().forEach((p, i) => {
+    const o = ocr[i];
+    if (!o || !o.lines.length || !o.width || !o.height) return;
+    const { w: W, h: H } = visualSize(p);
+    const sx = W / o.width;
+    const sy = H / o.height;
+    for (const l of o.lines) {
+      const text = ansi(font, l.text.replace(/\s+/g, ' ').trim());
+      if (!text) continue;
+      const bw = (l.right - l.left) * sx;
+      const bh = (l.bottom - l.top) * sy;
+      const unit = font.widthOfTextAtSize(text, 1);
+      const size = Math.max(1, unit > 0 ? Math.min(bw / unit, bh * 1.6) : bh * 0.8);
+      const pt = place(p, l.left * sx, H - l.bottom * sy + bh * 0.18);
+      p.drawText(text, { x: pt.x, y: pt.y, size, font, opacity: 0, rotate: degrees(pt.rotate) });
+    }
+  });
+  return save(doc);
 }

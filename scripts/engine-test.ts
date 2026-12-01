@@ -2,7 +2,7 @@
 // Extra checks with poppler/qpdf run only when those CLIs are installed.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { webcrypto } from 'node:crypto';
@@ -20,6 +20,9 @@ import { parseScanned, qrMatrix, qrPayload, qrPng, qrSvg } from '../src/engine/q
 import { amountInWords, arInt, enInt, frInt, parseAmount } from '../src/engine/words';
 import { convertUnit, fmtNum } from '../src/engine/units';
 import { extractUrl, looksLikeHtml, resolveLink } from '../src/engine/links';
+import { renamePlan } from '../src/engine/rename';
+import { isEncryptedZip } from '../src/engine/zipcrypt';
+import { cellValue, ocrToDocx, ocrToText, ocrToXlsx, tableFromPage, type OcrPage } from '../src/engine/ocr';
 import { TOOLS, toolsFor, chainTargets } from '../src/tools/catalog';
 import { en } from '../src/i18n/en';
 import { fr } from '../src/i18n/fr';
@@ -37,6 +40,18 @@ const has = (bin: string) => {
   }
 };
 const POPPLER = has('pdftotext');
+let pyz: boolean | null = null;
+const hasPyzipper = () => {
+  if (pyz === null) {
+    try {
+      execFileSync('python3', ['-c', 'import pyzipper'], { stdio: 'ignore' });
+      pyz = true;
+    } catch {
+      pyz = false;
+    }
+  }
+  return pyz;
+};
 const QPDF = has('qpdf');
 const textOf = (b: Uint8Array, extra: string[] = []) => {
   const f = join(dir, `t${Math.random().toString(36).slice(2)}.pdf`);
@@ -293,6 +308,110 @@ async function main() {
   const nested = unzipFile(zipSync({ 'dir/x.txt': strToU8('x'), '__MACOSX/._x': strToU8('junk'), '../evil.txt': strToU8('e') }));
   assert.deepEqual(nested.map((f) => f.name).sort(), ['dir_x.txt', 'evil.txt']);
   ok('zip / unzip (dedupe, flatten, zip-slip safe)');
+
+  console.log('encrypted zip');
+  const secretFiles = [
+    { name: 'bordereau.csv', bytes: utf8('RIB;Montant\n0077;1250,50\n'.repeat(200)) },
+    { name: 'scan.pdf', bytes: p3 },
+    { name: 'Note مرحبا.txt', bytes: utf8('confidentiel') },
+  ];
+  for (const encryption of ['aes', 'zipcrypto'] as const) {
+    const z = zipFiles(secretFiles, { password: 'Tgr@2026', encryption });
+    assert.equal(isEncryptedZip(z), true);
+    assert.throws(() => unzipFile(z), (e: { code?: string }) => e.code === 'needsPassword');
+    assert.throws(() => unzipFile(z, 'nope'), (e: { code?: string }) => e.code === 'wrongPassword');
+    const back = unzipFile(z, 'Tgr@2026');
+    assert.deepEqual(back.map((f) => f.name), secretFiles.map((f) => f.name));
+    back.forEach((f, i) => assert.deepEqual(f.bytes, secretFiles[i].bytes));
+    if (has('python3') && hasPyzipper()) {
+      const f = join(dir, `${encryption}.zip`);
+      writeFileSync(f, z);
+      const out = execFileSync('python3', ['-c', `import pyzipper,sys\nz=pyzipper.AESZipFile(sys.argv[1]); z.setpassword(b'Tgr@2026'); print(z.read('Note مرحبا.txt').decode()); print(len(z.read('scan.pdf')))`, f], { encoding: 'utf8' });
+      assert.equal(out, `confidentiel\n${p3.length}\n`);
+    }
+    if (encryption === 'zipcrypto' && has('unzip')) {
+      const f = join(dir, 'zc.zip');
+      writeFileSync(f, z);
+      assert.match(execFileSync('unzip', ['-P', 'Tgr@2026', '-p', f, 'bordereau.csv'], { encoding: 'utf8' }), /^RIB;Montant/);
+    }
+  }
+  if (hasPyzipper()) {
+    // An AES archive made by another tool opens in Morphly.
+    const f = join(dir, 'py.zip');
+    execFileSync('python3', ['-c', `import pyzipper,sys\nwith pyzipper.AESZipFile(sys.argv[1],'w',compression=pyzipper.ZIP_DEFLATED,encryption=pyzipper.WZ_AES) as z:\n  z.setpassword(b'pw'); z.writestr('a/b.txt', 'hello '*500)`, f]);
+    const got = unzipFile(new Uint8Array(readFileSync(f)), 'pw');
+    assert.equal(got[0].name, 'a_b.txt');
+    assert.equal(fromUtf8(got[0].bytes), 'hello '.repeat(500));
+  }
+  ok(`password ZIP: AES-256 + ZipCrypto${hasPyzipper() ? ' (cross-checked with pyzipper/unzip)' : ''}`);
+
+  console.log('rename');
+  const fixed = new Date(2026, 11, 1, 9, 5);
+  assert.deepEqual(renamePlan(['IMG_001.jpg', 'IMG_002.JPG', 'scan final.pdf'], { pattern: 'Facture_{n}_{date}', date: fixed }), [
+    'Facture_1_2026-12-01.jpg',
+    'Facture_2_2026-12-01.jpg',
+    'Facture_3_2026-12-01.pdf',
+  ]);
+  assert.deepEqual(renamePlan(['a b.pdf', 'a b.pdf'], { pattern: '{name}', spaces: '_', case: 'upper' }), ['A_B.PDF', 'A_B (2).PDF']);
+  assert.deepEqual(renamePlan(Array(12).fill('x.png'), { pattern: 'p{n}', start: 1 }).slice(0, 2), ['p01.png', 'p02.png']);
+  assert.deepEqual(renamePlan(['Rapport-v1.docx'], { pattern: '{name}', find: '-v1', replace: '' }), ['Rapport.docx']);
+  ok('batch rename (tokens, numbering, case, spaces, duplicates)');
+
+  console.log('ocr output');
+  const L = (text: string, left: number, top: number, right: number, bottom: number, block: number) => ({ text, left, top, right, bottom, block });
+  const page: OcrPage = {
+    width: 1000,
+    height: 1414,
+    lines: [
+      L('ATTESTATION DE PAIEMENT', 200, 80, 800, 140, 0),
+      L('Le trésorier certifie que la somme a été versée au profit de la société concer-', 80, 200, 920, 230, 1),
+      L('née conformément au bordereau.', 80, 235, 500, 265, 1),
+      L('- premier point', 80, 300, 400, 330, 2),
+      L('- second point', 80, 335, 400, 365, 2),
+      L('RIB', 80, 420, 200, 450, 3),
+      L('Montant', 600, 420, 760, 450, 4),
+      L('007780000123456789012345', 80, 470, 520, 500, 3),
+      L('1 250,50', 600, 470, 720, 500, 4),
+      L('011810000987654321098765', 80, 520, 520, 550, 3),
+      L('300', 600, 520, 660, 550, 4),
+    ],
+  };
+  const txt = ocrToText([page]);
+  assert.match(txt, /^ATTESTATION DE PAIEMENT\n\nLe trésorier certifie .* société concernée conformément au bordereau\.\n\n- premier point\n\n- second point/);
+  const dx = ocrToDocx([page, page], 'Attestation');
+  assert.match(await docxToText(dx), /ATTESTATION DE PAIEMENT[\s\S]*société concernée[\s\S]*ATTESTATION DE PAIEMENT/);
+  assert.match(await docxToHtmlBody(dx), /<h1>ATTESTATION DE PAIEMENT<\/h1>/);
+  const table = tableFromPage(page);
+  assert.deepEqual(table.slice(-3), [
+    ['RIB', 'Montant'],
+    ['007780000123456789012345', 1250.5],
+    ['011810000987654321098765', 300],
+  ]);
+  const split = tableFromPage({
+    width: 1000,
+    height: 1000,
+    lines: [
+      { text: 'Papier A4 1 250,50', left: 80, top: 100, right: 720, bottom: 130, block: 0, words: [ { text: 'Papier', left: 80, right: 180 }, { text: 'A4', left: 190, right: 230 }, { text: '1', left: 600, right: 615 }, { text: '250,50', left: 625, right: 720 } ] },
+      { text: 'Toner 300,00', left: 80, top: 150, right: 700, bottom: 180, block: 0, words: [ { text: 'Toner', left: 80, right: 170 }, { text: '300,00', left: 600, right: 700 } ] },
+    ],
+  });
+  assert.deepEqual(split, [['Papier A4', 1250.5], ['Toner', 300]]);
+  assert.equal(cellValue('1.250.000'), 1250000);
+  assert.equal(cellValue('1,250.50'), 1250.5);
+  assert.equal(cellValue('0612'), '0612');
+  const xb = XLSX.read(ocrToXlsx([page]), { type: 'array' });
+  assert.equal(xb.Sheets['Page 1'].B9?.v ?? XLSX.utils.sheet_to_json<unknown[]>(xb.Sheets['Page 1'], { header: 1 }).slice(-2)[0][1], 1250.5);
+  // Searchable PDF: invisible text lands on the page, findable by text extraction.
+  const scanPdf = await pdf.imagesToPdf([{ bytes: Buffer.from(TINY_JPEG, 'base64'), type: 'jpg' }], { pageSize: 'a4' });
+  const searchable = await pdf.addTextLayer(scanPdf, [page]);
+  if (POPPLER) {
+    const t = textOf(searchable);
+    assert.match(t, /ATTESTATION DE PAIEMENT/);
+    assert.match(t, /1 250,50/);
+  }
+  const rotatedSearch = await pdf.addTextLayer(await pdf.rotatePdf(scanPdf, 90), [{ ...page, width: 1414, height: 1000 }]);
+  if (POPPLER) assert.match(textOf(rotatedSearch), /ATTESTATION/);
+  ok('OCR → text, Word (headings, hyphen joins, page breaks), Excel table, searchable PDF layer');
 
   console.log('qr');
   const m = qrMatrix('WIFI:T:WPA;S:Maison;P:1234;;');

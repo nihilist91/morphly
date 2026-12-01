@@ -13,7 +13,8 @@ import { haptic } from '@/lib/haptics';
 import type { FileRef } from '@/lib/types';
 import { useApp } from '@/store/useApp';
 import { acceptsFile, TOOL_BY_ID, type OptValues } from '@/tools/catalog';
-import { runTool, type RunResult } from '@/tools/runners';
+import { renameOpts, runTool, type RunResult } from '@/tools/runners';
+import { renamePlan } from '@/engine/rename';
 import { useTheme } from '@/theme';
 
 type Phase = 'edit' | 'running' | 'done';
@@ -115,6 +116,29 @@ export default function ToolScreen() {
                   {t('run.options')}
                 </T>
                 <OptionsForm tool={tool} values={opts} onChange={setOpts} />
+                {tool.id === 'rename' && files.length > 0 && (
+                  <View style={{ marginTop: 16, gap: 4 }}>
+                    <T v="label" muted style={{ fontSize: 13 }}>
+                      {t('run.preview')}
+                    </T>
+                    {renamePlan(
+                      files.slice(0, 8).map((f) => f.name),
+                      renameOpts(opts),
+                    ).map((n, i) => (
+                      <T key={i} v="caption" numberOfLines={1}>
+                        <T v="caption" faint>
+                          {files[i].name} →{' '}
+                        </T>
+                        {n}
+                      </T>
+                    ))}
+                    {files.length > 8 && (
+                      <T v="caption" faint>
+                        + {files.length - 8}
+                      </T>
+                    )}
+                  </View>
+                )}
               </Card>
             ) : null}
 

@@ -2,7 +2,11 @@
 import { zlibSync } from 'fflate';
 
 let CRC: Uint32Array | null = null;
-function crc32(buf: Uint8Array) {
+export function crcTable(): Uint32Array {
+  crc32(new Uint8Array(0));
+  return CRC!;
+}
+export function crc32(buf: Uint8Array, seed = 0) {
   if (!CRC) {
     CRC = new Uint32Array(256);
     for (let n = 0; n < 256; n++) {
@@ -11,7 +15,7 @@ function crc32(buf: Uint8Array) {
       CRC[n] = c >>> 0;
     }
   }
-  let c = 0xffffffff;
+  let c = (seed ^ 0xffffffff) >>> 0;
   for (let i = 0; i < buf.length; i++) c = CRC[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
   return (c ^ 0xffffffff) >>> 0;
 }

@@ -1,0 +1,7 @@
+{
+  "name": "morphly-native",
+  "version": "1.0.0",
+  "description": "Morphly's on-device ML Kit bridge: text recognition (OCR) and the document scanner.",
+  "main": "index.ts",
+  "private": true
+}

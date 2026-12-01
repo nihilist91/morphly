@@ -3,7 +3,7 @@
     "name": "Morphly",
     "slug": "morphly",
     "scheme": "morphly",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.morphly.app",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#5B3DF5",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -87,6 +87,25 @@
             "backgroundColor": "#0B0B10",
             "image": "./assets/splash-icon.png"
           }
+        }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "Morphly",
+              "label": "Morphly",
+              "description": "Scan, open a file, paste a link or read a QR code",
+              "minWidth": "250dp",
+              "minHeight": "70dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 1,
+              "previewImage": "./assets/widget-preview.png",
+              "updatePeriodMillis": 0,
+              "resizeMode": "horizontal|vertical"
+            }
+          ]
         }
       ]
     ],

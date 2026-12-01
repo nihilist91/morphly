@@ -160,6 +160,46 @@ async function main() {
   assert.deepEqual(readFileSync(p(dec.outputs[0].uri)), readFileSync(p(b.uri)));
   ok('zip ⇄ unzip, SHA-256, base64 data URI round-trip');
 
+  // A "scanned" invoice: rendered to an image so only OCR can read it.
+  const inv = await PDFDocument.create();
+  const ivf = await inv.embedFont(StandardFonts.Helvetica);
+  const ivp = inv.addPage([595, 842]);
+  ivp.drawText('FACTURE N 2026-117', { x: 60, y: 760, size: 26, font: ivf });
+  ivp.drawText('Designation', { x: 60, y: 690, size: 14, font: ivf });
+  ivp.drawText('Montant', { x: 400, y: 690, size: 14, font: ivf });
+  ivp.drawText('Papier A4', { x: 60, y: 660, size: 14, font: ivf });
+  ivp.drawText('1 250,50', { x: 400, y: 660, size: 14, font: ivf });
+  ivp.drawText('Toner', { x: 60, y: 630, size: 14, font: ivf });
+  ivp.drawText('300,00', { x: 400, y: 630, size: 14, font: ivf });
+  const vector = put('invoice_vector.pdf', await inv.save());
+  execFileSync('pdftoppm', ['-r', '150', '-png', '-singlefile', p(vector.uri), join(dir, 'invoice_scan')]);
+  const scanImg = ref(join(dir, 'invoice_scan.png'));
+  const scanned = await run('img-to-pdf', [scanImg], { shrink: false, pageSize: 'a4' });
+  assert.equal(text(scanned.outputs[0].uri).trim(), '', 'image-only PDF has no text before OCR');
+
+  r = await run('ocr-pdf', scanned.outputs);
+  assert.match(text(r.outputs[0].uri), /FACTURE/);
+  r = await run('ocr-pdf', [scanImg]);
+  assert.match(text(r.outputs[0].uri), /Toner/);
+  r = await run('ocr-text', [scanImg]);
+  assert.match(r.text!, /FACTURE N 2026-117/);
+  r = await run('pdf-word', scanned.outputs);
+  execFileSync('libreoffice', ['--headless', '--convert-to', 'txt:Text', '--outdir', dir, p(r.outputs[0].uri)], { stdio: 'ignore' });
+  assert.match(readFileSync(join(dir, r.outputs[0].name.replace(/\.docx$/, '.txt')), 'utf8'), /FACTURE[\s\S]*Toner/);
+  r = await run('pdf-excel', scanned.outputs);
+  const xb = XLSX.read(readFileSync(p(r.outputs[0].uri)));
+  const rows = XLSX.utils.sheet_to_json<unknown[]>(xb.Sheets[xb.SheetNames[0]], { header: 1 });
+  assert.ok(rows.some((row) => row[0] === 'Papier A4' && row[1] === 1250.5), JSON.stringify(rows));
+  ok('OCR: searchable PDF (from scan PDF and photo), text, Word, Excel table with numbers');
+
+  r = await run('rename', [a, b], { pattern: 'Dossier_{n}', start: '7' });
+  assert.deepEqual(r.outputs.map((o) => o.name), ['Dossier_7.pdf', 'Dossier_8.pdf']);
+  const lockedZip = await run('zip-create', [a, b], { password: 'tgr', encryption: 'aes' });
+  await assert.rejects(() => run('unzip', lockedZip.outputs), (e: { code?: string }) => e.code === 'needsPassword');
+  r = await run('unzip', lockedZip.outputs, {}, 'tgr');
+  assert.equal(r.outputs.length, 2);
+  ok('batch rename + password ZIP → unzip asks for password');
+
   const recipe = await runSteps(
     [
       { toolId: 'img-to-pdf', opts: defaultOptions(TOOL_BY_ID['img-to-pdf']) },

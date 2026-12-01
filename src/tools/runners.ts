@@ -1,7 +1,10 @@
 // Executes a catalog tool on real files. Pure engine work + native helpers from src/platform.
-import { baseOf, decodeText, extOf, fromBase64, mimeOf, sniff, toBase64, ToolError, utf8, withExt, withSuffix, yieldToUI } from '@/engine/bytes';
+import { baseOf, decodeText, extOf, fromBase64, kindOf, mimeOf, sniff, toBase64, ToolError, utf8, withExt, withSuffix, yieldToUI } from '@/engine/bytes';
 import { unzipFile, zipFiles } from '@/engine/archive';
 import { jpegOrientation } from '@/engine/png';
+import { ocrToDocx, ocrToText, ocrToXlsx, type OcrPage } from '@/engine/ocr';
+import { renamePlan, type RenameOpts } from '@/engine/rename';
+import { ocrPdf, ocrPhoto } from '@/platform/ocr';
 import { bookPrintBody, convertBook, formatJson, prefersLandscape, readBook, TABLE_CSS, type SheetTarget } from '@/engine/data';
 import * as pdf from '@/engine/pdf';
 import { flatRanges } from '@/engine/ranges';
@@ -28,7 +31,7 @@ export interface RunResult {
   text?: string;
   /** Hashes per file, so the UI can verify a pasted checksum */
   hashes?: { name: string; md5: string; sha1: string; sha256: string; sha512: string }[];
-  notice?: 'rasterized' | 'alreadySmall' | 'noChange';
+  notice?: 'rasterized' | 'alreadySmall' | 'noChange' | 'noText';
 }
 
 type Runner = (ctx: RunCtx, dir: Directory) => Promise<RunResult>;
@@ -99,6 +102,36 @@ async function renderable(f: FileRef, password?: string): Promise<{ uri: string;
   }
   return { uri: f.uri, info: await pdf.pdfInfo(bytes) };
 }
+
+type OcrDoc = { name: string; pages: OcrPage[]; /** readable PDF bytes (decrypted) */ pdf?: Uint8Array; uprightUris?: string[] };
+
+/** OCR every input: each PDF page by page; all photos together as one document (in the order given). */
+async function ocrInputs(ctx: RunCtx): Promise<OcrDoc[]> {
+  const docs: OcrDoc[] = [];
+  const photos = ctx.inputs.filter((f) => kindOf(f.name) === 'image');
+  const pdfs = ctx.inputs.filter((f) => kindOf(f.name) === 'pdf');
+  const total = pdfs.length + (photos.length ? 1 : 0);
+  let done = 0;
+  for (const f of pdfs) {
+    const { uri, info } = await renderable(f, ctx.password);
+    const pages = await ocrPdf(uri, info.pages, (i) => ctx.progress((done + i / info.pages) / total, `${f.name} · ${i + 1}/${info.pages}`));
+    docs.push({ name: f.name, pages, pdf: await readBytes(uri) });
+    done++;
+  }
+  if (photos.length) {
+    const pages: OcrPage[] = [];
+    const uprightUris: string[] = [];
+    for (let i = 0; i < photos.length; i++) {
+      ctx.progress((done + i / photos.length) / total, photos[i].name);
+      const r = await ocrPhoto(photos[i].uri);
+      pages.push(r.page);
+      uprightUris.push(r.uprightUri);
+    }
+    docs.push({ name: photos.length === 1 ? photos[0].name : `scan_${new Date().toISOString().slice(0, 10)}.jpg`, pages, uprightUris });
+  }
+  return docs;
+}
+const noText = (docs: OcrDoc[]) => docs.every((d) => d.pages.every((p) => !p.lines.length));
 
 async function printHtml(dir: Directory, html: string, name: string, landscape = false) {
   const uri = await htmlToPdf(html, landscape);
@@ -414,14 +447,67 @@ const RUNNERS: Record<string, Runner> = {
       files.push({ name: ctx.inputs[i].name, bytes: await readBytes(ctx.inputs[i].uri) });
     }
     const name = ctx.inputs.length === 1 ? withExt(ctx.inputs[0].name, 'zip') : `archive_${new Date().toISOString().slice(0, 10)}.zip`;
-    return { outputs: [await writeFile(dir, name, zipFiles(files))], before: total(ctx.inputs) };
+    const zip = zipFiles(files, { password: S(ctx.opts.password) || undefined, encryption: S(ctx.opts.encryption, 'aes') === 'zipcrypto' ? 'zipcrypto' : 'aes' });
+    return { outputs: [await writeFile(dir, name, zip)], before: total(ctx.inputs) };
   },
   unzip: async (ctx, dir) => {
-    const files = unzipFile(await readBytes(ctx.inputs[0].uri));
+    const files = unzipFile(await readBytes(ctx.inputs[0].uri), ctx.password);
     const outputs: FileRef[] = [];
     for (let i = 0; i < files.length; i++) {
       ctx.progress(i / files.length, files[i].name);
       outputs.push(await writeFile(dir, files[i].name, files[i].bytes));
+    }
+    return { outputs };
+  },
+
+  // ───────────── OCR ─────────────
+  'ocr-pdf': async (ctx, dir) => {
+    const docs = await ocrInputs(ctx);
+    const outputs: FileRef[] = [];
+    for (const d of docs) {
+      let base = d.pdf;
+      if (!base) {
+        // Photos: one page per (upright) picture, page shaped like the picture.
+        const imgs: pdf.PdfImage[] = [];
+        for (const u of d.uprightUris ?? []) imgs.push({ bytes: await readBytes(u), type: 'jpg' });
+        base = await pdf.imagesToPdf(imgs, { pageSize: 'fit' });
+      }
+      outputs.push(await writeFile(dir, withSuffix(d.name, 'searchable', 'pdf'), await pdf.addTextLayer(base, d.pages)));
+    }
+    return { outputs, notice: noText(docs) ? 'noText' : undefined };
+  },
+  'ocr-text': async (ctx, dir) => {
+    const docs = await ocrInputs(ctx);
+    const outputs: FileRef[] = [];
+    const texts: string[] = [];
+    for (const d of docs) {
+      const text = ocrToText(d.pages);
+      texts.push(text);
+      outputs.push(await writeFile(dir, withExt(d.name, 'txt'), text));
+    }
+    const all = texts.join('\n\n');
+    return { outputs, text: all.length > 6000 ? `${all.slice(0, 6000)}…` : all, notice: noText(docs) ? 'noText' : undefined };
+  },
+  'pdf-word': async (ctx, dir) => {
+    const docs = await ocrInputs(ctx);
+    const outputs: FileRef[] = [];
+    for (const d of docs) outputs.push(await writeFile(dir, withExt(d.name, 'docx'), ocrToDocx(d.pages, baseOf(d.name))));
+    return { outputs, notice: noText(docs) ? 'noText' : undefined };
+  },
+  'pdf-excel': async (ctx, dir) => {
+    const docs = await ocrInputs(ctx);
+    const outputs: FileRef[] = [];
+    for (const d of docs) outputs.push(await writeFile(dir, withExt(d.name, 'xlsx'), ocrToXlsx(d.pages, S(ctx.opts.sheets) === 'one')));
+    return { outputs, notice: noText(docs) ? 'noText' : undefined };
+  },
+
+  // ───────────── FILES ─────────────
+  rename: async (ctx, dir) => {
+    const names = renamePlan(ctx.inputs.map((f) => f.name), renameOpts(ctx.opts));
+    const outputs: FileRef[] = [];
+    for (let i = 0; i < ctx.inputs.length; i++) {
+      ctx.progress(i / ctx.inputs.length, names[i]);
+      outputs.push(await writeFile(dir, names[i], await readBytes(ctx.inputs[i].uri)));
     }
     return { outputs };
   },
@@ -458,6 +544,17 @@ const RUNNERS: Record<string, Runner> = {
     return { outputs, before: total(ctx.inputs), after: total(outputs) };
   },
 };
+
+export function renameOpts(o: OptValues): RenameOpts {
+  return {
+    pattern: S(o.pattern, '{name}'),
+    start: N(o.start, 1),
+    find: S(o.find) || undefined,
+    replace: S(o.replace),
+    case: S(o.case, 'keep') as RenameOpts['case'],
+    spaces: S(o.spaces, 'keep') as RenameOpts['spaces'],
+  };
+}
 
 export const hasRunner = (id: string) => id in RUNNERS;
 
