@@ -1,0 +1,156 @@
+name: Android APK
+
+# Builds a signed APK on every push to master/main (or manually from the Actions tab),
+# publishes it as a GitHub Release and sends the download link by email / WhatsApp.
+on:
+  push:
+    branches: [master, main]
+    paths-ignore: ['**.md', '.claude/**', 'scripts/runner-test.ts', 'scripts/mocks/**']
+  workflow_dispatch:
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # needed to create the release
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      # Speed: compile native code (Reanimated, SQLite, Hermes…) only for 64-bit ARM phones —
+      # every Android phone from the last ~8 years. Building all 4 ABIs is ~3x slower.
+      ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
+      # Speed: reuse Gradle's task outputs between runs (stored in ~/.gradle/caches, cached below).
+      GRADLE_OPTS: -Dorg.gradle.caching=true -Dorg.gradle.parallel=true
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Cache Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.run_id }}
+          restore-keys: |
+            gradle-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            gradle-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check, lint & tests
+        run: |
+          npx tsc --noEmit
+          npx expo lint
+          npm test
+          # Same JS bundle the APK ships — catches import/resolution problems before the long native build.
+          EXPO_OFFLINE=1 npx expo export --platform android --output-dir /tmp/bundle-check > /dev/null
+
+      - name: Check Expo token & project
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN secret (expo.dev → Account settings → Access tokens)."
+            exit 1
+          fi
+          if ! node -e "process.exit(require('./app.json').expo.extra?.eas?.projectId ? 0 : 1)"; then
+            echo "::error::Run 'npx eas-cli@latest init' once on your PC and commit app.json (it adds extra.eas.projectId), then 'npx eas-cli@latest credentials -p android' to create the release keystore."
+            exit 1
+          fi
+
+      - name: Read version
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./app.json').expo.version")
+          TAG="v${VERSION}-build${GITHUB_RUN_NUMBER}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "file=morphly-${TAG}.apk" >> "$GITHUB_OUTPUT"
+
+      # Builds on this runner (no EAS queue, no EAS build credits) but signs with the
+      # keystore stored on Expo — the same key as your installed app, so updates install
+      # over it and keep your data.
+      - name: Build APK
+        run: npx --yes eas-cli@latest build --platform android --profile preview --local --non-interactive --output "${{ steps.meta.outputs.file }}"
+
+      - name: Publish GitHub Release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.meta.outputs.tag }}" "${{ steps.meta.outputs.file }}" \
+            --title "Morphly ${{ steps.meta.outputs.version }} (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Commit: ${GITHUB_SHA::7} — $(git log -1 --pretty=%s)"
+          URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${{ steps.meta.outputs.tag }}/${{ steps.meta.outputs.file }}"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "### 📱 [Download APK]($URL)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Email the link
+        env:
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        if: env.MAIL_USERNAME != '' && env.MAIL_PASSWORD != ''
+        run: |
+          TO="${MAIL_TO:-$MAIL_USERNAME}"
+          cat > mail.txt <<EOF
+          From: Morphly CI <${MAIL_USERNAME}>
+          To: ${TO}
+          Subject: Morphly ${{ steps.meta.outputs.version }} build ${GITHUB_RUN_NUMBER} is ready
+          Content-Type: text/plain; charset=UTF-8
+
+          Your new APK is ready:
+          ${{ steps.release.outputs.url }}
+
+          Open the link on your phone, download, then tap the file to update Morphly.
+          Commit: $(git log -1 --pretty='%h %s')
+          EOF
+          sed -i 's/^          //' mail.txt
+          curl --silent --show-error --ssl-reqd --url "smtps://smtp.gmail.com:465" \
+            --user "${MAIL_USERNAME}:${MAIL_PASSWORD}" \
+            --mail-from "${MAIL_USERNAME}" --mail-rcpt "${TO}" --upload-file mail.txt
+
+      # Telegram: sends the APK file itself (tap it in Telegram to install). Bots can upload up to 50 MB;
+      # bigger files fall back to a message with the download link.
+      - name: Telegram the APK
+        continue-on-error: true # a notification problem shouldn't mark the build as failed
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        if: env.TELEGRAM_BOT_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
+        run: |
+          FILE="${{ steps.meta.outputs.file }}"
+          CHAT_ID=$(printf '%s' "$TELEGRAM_CHAT_ID" | tr -d '[:space:]') # tolerate stray spaces/newlines
+          TOKEN=$(printf '%s' "$TELEGRAM_BOT_TOKEN" | tr -d '[:space:]')
+          API="https://api.telegram.org/bot${TOKEN}"
+          CAPTION="📱 Morphly ${{ steps.meta.outputs.version }} (build ${GITHUB_RUN_NUMBER})
+          $(git log -1 --pretty='%s')
+          ${{ steps.release.outputs.url }}"
+          SIZE=$(stat -c %s "$FILE")
+          if [ "$SIZE" -lt 49000000 ]; then
+            RES=$(curl --silent --show-error -F chat_id="$CHAT_ID" -F document=@"$FILE" --form-string caption="$CAPTION" "$API/sendDocument")
+          else
+            RES=$(curl --silent --show-error --data-urlencode chat_id="$CHAT_ID" --data-urlencode text="$CAPTION" "$API/sendMessage")
+          fi
+          if echo "$RES" | grep -q '"ok":true'; then
+            echo "Sent to Telegram ($((SIZE / 1048576)) MB APK)"
+          else
+            # Telegram explains the problem in "description" (e.g. "chat not found", "Unauthorized")
+            echo "::error::Telegram refused: $(echo "$RES" | sed -n 's/.*"description":"\([^"]*\)".*/\1/p')"
+            echo "Chat ID length: ${#CHAT_ID} (yours should be 10 digits); token looks like 123456789:AA…: $([[ "$TOKEN" =~ ^[0-9]+:[A-Za-z0-9_-]{30,}$ ]] && echo yes || echo NO)"
+            exit 1
+          fi
