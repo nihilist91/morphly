@@ -102,6 +102,21 @@ export default function ToolsScreen() {
         </View>
       </PressableScale>
 
+      <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+        <PressableScale onPress={() => router.push('/link')} style={[styles.quick, { backgroundColor: c.surface, borderColor: c.border }]}>
+          <Ionicons name="link" size={18} color={c.primary} />
+          <T v="label" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {t('home.fromLink')}
+          </T>
+        </PressableScale>
+        <PressableScale onPress={() => router.push('/cloud')} style={[styles.quick, { backgroundColor: c.surface, borderColor: c.border }]}>
+          <Ionicons name="cloud-outline" size={18} color={c.primary} />
+          <T v="label" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {t('home.fromCloud')}
+          </T>
+        </PressableScale>
+      </View>
+
       {/* search */}
       <View style={[styles.search, { backgroundColor: c.surface, borderColor: c.border }]}>
         <Ionicons name="search" size={18} color={c.textFaint} />
@@ -168,6 +183,7 @@ const styles = StyleSheet.create({
   logo: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   privacy: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, marginTop: 12 },
   hero: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: radius.xl, padding: 18, marginTop: 16 },
+  quick: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 46, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 10 },
   heroIcon: { width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: radius.md, paddingHorizontal: 14, marginTop: 16, borderWidth: StyleSheet.hairlineWidth },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },

@@ -6,15 +6,16 @@ It's built with Expo SDK 58 / React Native 0.88 and uses the same stack and conv
 
 ## What it does
 
-**43 tools in 6 groups**
+**45 tools in 6 groups**
 
 | PDF | Images | Data | Docs | Archive | Utilities |
 |---|---|---|---|---|---|
-| Merge · Split · Extract · Remove · **Organize** (thumbnails: reorder/rotate/duplicate/delete) · Rotate · **Compress** (lossless / recommended / extreme) · PDF → JPG/PNG · Images → PDF · **Scan → PDF** · Stamp & watermark (CONFIDENTIEL, COPIE, PAYÉ…) · Page numbers · **Sign** (drawn, vector, saved signatures) · Protect (AES-256) · Unlock · Pages per sheet (2/4-up) · **Fix double-sided scan** · Reverse · Properties · Flatten form | Convert (HEIC/WEBP/PNG/JPG) · Compress · Resize (%, width, exact, passport 35×45) · Crop (1:1, 4:5, 16:9, A4…) · Rotate & flip · **Remove GPS/EXIF** | Spreadsheet convert (Excel ⇄ CSV ⇄ JSON ⇄ ODS ⇄ HTML ⇄ Markdown) · **Excel → UNL** (Informix / TGR transfers) · Excel → PDF · JSON formatter | Word → PDF · Word → text/HTML · Text/Markdown/HTML/JSON → PDF · **Write a PDF** (Arabic OK) · Text toolbox | Create ZIP · Extract ZIP | QR maker (link, Wi-Fi, contact…) · QR & barcode scanner · **Montant en lettres** (FR/AR/EN, cheque style) · Unit converter · Checksums (MD5…SHA-512 + verify) · Base64 / data URI |
+| Merge · Split · Extract · Remove · **Organize** (thumbnails: reorder/rotate/duplicate/delete) · Rotate · **Compress** (lossless / recommended / extreme) · PDF → JPG/PNG · Images → PDF · **Scan → PDF** · Stamp & watermark (CONFIDENTIEL, COPIE, PAYÉ…) · Page numbers · **Sign** (drawn, vector, saved signatures) · Protect (AES-256) · Unlock · Pages per sheet (2/4-up) · **Fix double-sided scan** · Reverse · Properties · Flatten form | Convert (HEIC/WEBP/PNG/JPG) · Compress · Resize (%, width, exact, passport 35×45) · Crop (1:1, 4:5, 16:9, A4…) · Rotate & flip · **Remove GPS/EXIF** | Spreadsheet convert (Excel ⇄ CSV ⇄ JSON ⇄ ODS ⇄ HTML ⇄ Markdown) · **Excel → UNL** (Informix / TGR transfers) · Excel → PDF · JSON formatter | Word → PDF · Word → text/HTML · Text/Markdown/HTML/JSON → PDF · **Write a PDF** (Arabic OK) · Text toolbox | Create ZIP · Extract ZIP | **Open from a link** · **Drive & cloud** · QR maker (link, Wi-Fi, contact…) · QR & barcode scanner · **Montant en lettres** (FR/AR/EN, cheque style) · Unit converter · Checksums (MD5…SHA-512 + verify) · Base64 / data URI |
 
 **The parts that make it more than a list of tools**
 
 - **Open any file.** Pick a file, or share one into Morphly from WhatsApp, Gmail, Files or anywhere else, and it lists every tool that accepts it.
+- **Drive & cloud.** Files from Google Drive, OneDrive, Dropbox or Nextcloud open through Android's picker. Paste (or share) a **link** — Drive, Docs/Sheets/Slides (exported as PDF, DOCX, XLSX…), Dropbox, OneDrive, SharePoint, GitHub or any direct URL — and Morphly downloads it and suggests what to do. Results go back to Drive with Share → Drive. That link download is the only time the app goes online.
 - **Continue with…** Every result suggests the next step (merge → compress → protect). You can save the chain as a **recipe**.
 - **Recipes.** These are multi-step pipelines you run in one tap. Five come built in: *Photos → compact PDF*, *Photos ready to share (no GPS)*, *Archive copy (COPIE + page numbers)*, *Excel → numbered PDF* and *2 pages per sheet*.
 - **History.** Every output is kept: share it again, save it to a phone folder, or feed it into another tool. Files are cleaned automatically after 1, 7 or 30 days, or never.
@@ -79,7 +80,7 @@ GitHub repo → *Settings → Secrets → Actions*:
 | Secret | Use |
 |---|---|
 | `EXPO_TOKEN` | required — expo.dev → Account settings → Access tokens |
-| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | optional — the APK arrives in Telegram (same bot as Ledgerly works) |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | optional — the APK arrives in Telegram. The chat id is your **numeric user id**, not your phone number: press Start in your bot, then read it from `https://api.telegram.org/bot<TOKEN>/getUpdates` |
 | `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_TO` | optional — Gmail app password, download link by email |
 
 Every push to `main` type-checks, lints, runs the tests and builds the JS bundle. It then builds a signed APK on the runner (no EAS queue, no build credits), publishes a GitHub Release and sends it to you.

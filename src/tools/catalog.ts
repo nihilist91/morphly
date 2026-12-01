@@ -764,6 +764,8 @@ export const TOOLS: ToolDef[] = [
   { id: 'unzip', cat: 'archive', icon: 'folder-open-outline', accepts: ['zip'], min: 1, max: 1, out: 'other', keywords: 'extract unzip décompresser فك' },
 
   // ───────────── UTILITIES ─────────────
+  { id: 'cloud-open', cat: 'utils', icon: 'cloud-outline', accepts: [], min: 0, out: 'none', screen: '/cloud', badge: 'new', keywords: 'google drive onedrive dropbox nextcloud cloud nuage سحابة' },
+  { id: 'link-open', cat: 'utils', icon: 'link-outline', accepts: [], min: 0, out: 'none', screen: '/link', badge: 'new', keywords: 'url link download google drive docs sheets dropbox onedrive github lien télécharger رابط تحميل' },
   { id: 'qr-make', cat: 'utils', icon: 'qr-code-outline', accepts: [], min: 0, out: 'image', screen: '/qr', badge: 'popular', keywords: 'qr code wifi link generator' },
   { id: 'qr-scan', cat: 'utils', icon: 'scan-circle-outline', accepts: [], min: 0, out: 'none', screen: '/scan', keywords: 'scan barcode reader lecteur' },
   { id: 'words', cat: 'utils', icon: 'cash-outline', accepts: [], min: 0, out: 'none', screen: '/words', badge: 'pro', keywords: 'montant en lettres chèque amount words تفقيط' },

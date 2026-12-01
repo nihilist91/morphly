@@ -159,6 +159,11 @@ export function ResultPanel({ result, toolId, onAgain, showContinue = true }: { 
             <Button title={t('common.save')} icon="download-outline" kind="soft" onPress={() => saveFilesFlow(outs, t)} style={{ flex: 1 }} />
           </View>
         )}
+        {outs.length > 0 && (
+          <T v="caption" faint style={{ marginTop: 8, textAlign: 'center' }}>
+            {t('run.cloudHint')}
+          </T>
+        )}
       </Card>
 
       {next.length > 0 && (

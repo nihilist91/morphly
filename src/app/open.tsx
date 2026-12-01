@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { FileRow, MiniButton, Notice, ToolRow } from '@/components/kit';
@@ -33,8 +33,12 @@ export default function OpenScreen() {
 
   if (!files.length)
     return (
-      <View style={{ flex: 1, justifyContent: 'center' }}>
+      <View style={{ flex: 1, justifyContent: 'center', padding: 16 }}>
         <EmptyState icon="folder-open-outline" title={t('home.openAny')} body={t('home.openAnyBody')} action={t('open.pick')} onAction={pick} />
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button title={t('home.fromLink')} icon="link" kind="soft" onPress={() => router.replace('/link')} style={{ flex: 1 }} />
+          <Button title={t('home.fromCloud')} icon="cloud-outline" kind="soft" onPress={() => router.replace('/cloud')} style={{ flex: 1 }} />
+        </View>
       </View>
     );
 
@@ -46,11 +50,11 @@ export default function OpenScreen() {
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40, gap: 14 }}>
-      {from === 'share' && (
+      {(from === 'share' || from === 'link' || from === 'cloud') && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Ionicons name="share-social" size={14} color={c.primary} />
+          <Ionicons name={from === 'share' ? 'share-social' : from === 'link' ? 'link' : 'cloud'} size={14} color={c.primary} />
           <T v="caption" style={{ color: c.primary, fontWeight: '700' }}>
-            {t('open.received')}
+            {from === 'share' ? t('open.received') : from === 'link' ? t('open.fromLink') : t('open.fromCloud')}
           </T>
         </View>
       )}

@@ -19,6 +19,7 @@ import { imageSize, jpegOrientation } from '../src/engine/png';
 import { parseScanned, qrMatrix, qrPayload, qrPng, qrSvg } from '../src/engine/qr';
 import { amountInWords, arInt, enInt, frInt, parseAmount } from '../src/engine/words';
 import { convertUnit, fmtNum } from '../src/engine/units';
+import { extractUrl, looksLikeHtml, resolveLink } from '../src/engine/links';
 import { TOOLS, toolsFor, chainTargets } from '../src/tools/catalog';
 import { en } from '../src/i18n/en';
 import { fr } from '../src/i18n/fr';
@@ -351,6 +352,26 @@ async function main() {
   assert.equal(parseAmount('١٢٥٠٫٥'), 1250.5);
   assert.equal(parseAmount('abc'), null);
   ok('amounts in words FR / AR / EN + parsing');
+
+  console.log('links');
+  const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345';
+  assert.equal(resolveLink(`https://drive.google.com/file/d/${ID}/view?usp=sharing`).url, `https://drive.usercontent.google.com/download?id=${ID}&export=download&confirm=t`);
+  assert.equal(resolveLink(`https://drive.google.com/open?id=${ID}`).provider, 'gdrive');
+  assert.equal(resolveLink(`Voici le bordereau: https://docs.google.com/spreadsheets/d/${ID}/edit#gid=0 merci`).url, `https://docs.google.com/spreadsheets/d/${ID}/export?format=xlsx`);
+  assert.equal(resolveLink(`https://docs.google.com/document/d/${ID}/edit`, 'docx').url, `https://docs.google.com/document/d/${ID}/export?format=docx`);
+  assert.equal(resolveLink(`https://docs.google.com/presentation/d/${ID}/edit`).nameHint, 'google_presentation.pdf');
+  assert.throws(() => resolveLink(`https://drive.google.com/drive/folders/${ID}`), (e: { code?: string }) => e.code === 'folderLink');
+  assert.equal(resolveLink('https://www.dropbox.com/scl/fi/abc/rapport.pdf?rlkey=xyz&dl=0').url, 'https://www.dropbox.com/scl/fi/abc/rapport.pdf?rlkey=xyz&dl=1');
+  assert.equal(resolveLink('https://www.dropbox.com/s/abc/photo.jpg').url, 'https://www.dropbox.com/s/abc/photo.jpg?dl=1');
+  assert.equal(resolveLink('https://1drv.ms/b/s!AkxYz').url, 'https://api.onedrive.com/v1.0/shares/u!aHR0cHM6Ly8xZHJ2Lm1zL2IvcyFBa3hZeg/root/content');
+  assert.equal(resolveLink('https://tgr-my.sharepoint.com/:b:/g/personal/x/EaBc?e=1').url, 'https://tgr-my.sharepoint.com/:b:/g/personal/x/EaBc?e=1&download=1');
+  assert.equal(resolveLink('https://github.com/nihilist91/morphly/blob/main/README.md').url, 'https://raw.githubusercontent.com/nihilist91/morphly/main/README.md');
+  assert.equal(resolveLink('example.com/files/Note%20de%20service.pdf').nameHint, 'Note de service.pdf');
+  assert.equal(extractUrl('(see https://tgr.gov.ma/doc.pdf).'), 'https://tgr.gov.ma/doc.pdf');
+  assert.throws(() => resolveLink('just words'), (e: { code?: string }) => e.code === 'badLink');
+  assert.equal(looksLikeHtml(utf8('  <!DOCTYPE html><html>')), true);
+  assert.equal(looksLikeHtml(utf8('%PDF-1.7')), false);
+  ok('cloud links: Drive, Docs/Sheets/Slides export, Dropbox, OneDrive, SharePoint, GitHub');
 
   console.log('units');
   assert.equal(fmtNum(convertUnit('temperature', 100, 'c', 'f')), '212');

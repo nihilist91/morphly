@@ -3,7 +3,8 @@ import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
-import { extOf, kindOf, mimeOf, safeName, sniff, uniqueNames } from '@/engine/bytes';
+import { extOf, kindOf, mimeOf, safeName, sniff, ToolError, uniqueNames } from '@/engine/bytes';
+import { looksLikeHtml, type LinkPlan } from '@/engine/links';
 import { zipFiles } from '@/engine/archive';
 import type { FileRef } from '@/lib/types';
 import type { ToolDef } from '@/tools/catalog';
@@ -218,4 +219,33 @@ export async function stash(f: FileRef): Promise<FileRef> {
   const dest = new File(newScratchDir(), safeName(f.name));
   await new File(f.uri).copy(dest);
   return fileRef(dest, f.name);
+}
+
+// ---------- links (Drive, Dropbox, OneDrive, any URL) ----------
+/** Downloads a resolved share link into scratch. The only place Morphly goes online — and only when asked. */
+export async function downloadLink(plan: LinkPlan, onProgress: (done: number, total: number) => void, signal?: AbortSignal): Promise<FileRef> {
+  const dir = newScratchDir();
+  let file: File;
+  try {
+    file = await File.downloadFileAsync(plan.url, dir, { idempotent: true, signal, onProgress: (p) => onProgress(p.bytesWritten, p.totalBytes) });
+  } catch (e) {
+    const msg = String((e as Error)?.message ?? e);
+    if (/abort|cancel/i.test(msg)) throw new ToolError('cancelled');
+    if (/\b(401|403|404)\b/.test(msg)) throw new ToolError(plan.provider === 'web' ? 'notFound' : 'privateLink');
+    throw new ToolError('network', msg);
+  }
+  const head = (await file.bytes()).subarray(0, 4096);
+  if (plan.provider !== 'web' && looksLikeHtml(head)) {
+    file.delete();
+    throw new ToolError('privateLink');
+  }
+  let name = file.name && file.name !== 'download' ? file.name : plan.nameHint;
+  // Servers often answer "uc" or "content": give the file a real extension.
+  const real = sniff(head);
+  if (!extOf(name) || (real && kindOf(name) === 'other')) name = `${name.replace(/\.[a-z0-9]{1,8}$/i, '')}.${real ?? (looksLikeHtml(head) ? 'html' : 'bin')}`;
+  name = safeName(name);
+  if (name === file.name) return fileRef(file);
+  const dest = new File(dir, name);
+  await file.move(dest);
+  return fileRef(dest);
 }
