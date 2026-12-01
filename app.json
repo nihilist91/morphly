@@ -94,8 +94,15 @@
       "typedRoutes": true
     },
     "extra": {
-      "router": {},
-      "eas": {}
-    }
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "fbdf35cd-2069-4913-ba38-9f2e57fc704b"
+      }
+    },
+    "owner": "nihilist91"
   }
 }
